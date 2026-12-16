@@ -26,6 +26,15 @@ Any deletion is reversible: `git push origin <sha>:refs/heads/<branch>`.
 Enabling **Settings → General → "Automatically delete head branches"** stops
 these accumulating.
 
+## Simulated water: check it on the Pi
+
+`?water=sim` (added 2026-12-16) is off by default. Next step is on the Pi 3B+
+panel: load `?wx=hub&water=sim`, then `&watercell=8`, and see which holds
+30fps with a few taps and some rain. If one does, make it the default. Ideas
+for later, cheapest first: a light 2x intermediate upscale to soften the
+stair-steps at 12px cells; bending the fish layer with the slopes (true
+refraction, needs fish drawn to an offscreen layer first).
+
 ## Notes
 
 - **Matt's birthday message already exists.** On June 8 the narwhal breaches and

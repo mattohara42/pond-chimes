@@ -193,6 +193,92 @@ function trill(vel){ // fast tremolo between two adjacent high scale tones
 /* ---------- ripples & note glyphs ---------- */
 const ripples=[], notes=[];
 function ripple(x,y,big=1){ ripples.push({x,y,r:6,max:90*big,a:0.6}); }
+/* ---------- simulated water surface (experiment, off by default) ----------
+   ?water=sim swaps the drawn ripple rings for a coarse height field that runs
+   the wave equation, so ripples spread, cross and interfere. Each frame the
+   field's slopes become a light/shade layer, written into a tiny canvas (one
+   pixel per cell) and stretched over the pond with a single drawImage.
+   Cost scales with the cell count, so the cell size is the one knob:
+   ?watercell=12 (default) is the Pi 3 guess; try 6 on a Pi 5.                 */
+const WATER=(()=>{ const q=new URLSearchParams(location.search);
+  return {
+    sim:   q.get('water')==='sim',
+    cell:  Math.max(4, Math.min(32, +q.get('watercell')||12)),  // screen px per sim cell
+    speed: 110,     // ripple speed, screen px per second (the old rings ran at 90)
+    life:  0.62,    // fraction of a wave's height left after one second
+    kick:  1.6,     // depth of the dent a ring-sized event makes
+    light: 260,     // alpha gain for slopes tilted toward the light (upper left)
+    shade: 200,     // alpha gain for slopes tilted away
+    lightMax: 70, shadeMax: 55,   // alpha caps (of 255), so the water stays see-through
+    shore: 0.17,    // fraction of the width on the left that is stones, not water
+    quiet: 0.004,   // below this peak height the layer is skipped entirely
+  }; })();
+let wSub=1, wC2=0.1, wDamp=0.98, wGW=0, wGH=0, wCur=null, wPrev=null, wEdge=null, wCv=null, wCx=null, wImg=null, wPeak=0, wBox=[0,0,0,0];
+function waterLayout(){
+  wGW=Math.ceil(W/WATER.cell)+3; wGH=Math.ceil(H/WATER.cell)+3;
+  // keep speed and decay in screen terms, so a finer grid looks the same, just smoother
+  const perStep=WATER.speed/(WATER.cell*30);          // cells per frame at the 30fps cap
+  wSub=Math.max(1, Math.ceil(perStep/0.55));           // substeps keep the scheme stable
+  wC2=Math.pow(perStep/wSub, 2);
+  wDamp=Math.pow(WATER.life, 1/(30*wSub));
+  const n=wGW*wGH; wCur=new Float32Array(n); wPrev=new Float32Array(n); wEdge=new Float32Array(n);
+  const shoreX=WATER.shore*W/WATER.cell+1;
+  for(let j=0;j<wGH;j++) for(let i=0;i<wGW;i++){
+    const d=Math.min(i,j,wGW-1-i,wGH-1-j);
+    let e=d<4 ? 0.85+0.15*d/4 : 1;                 // soak up waves at the frame edge
+    if(i<shoreX) e*=Math.max(0, 1-(shoreX-i)/2);   // and at the stony shore
+    wEdge[j*wGW+i]=e;
+  }
+  wCv=document.createElement('canvas'); wCv.width=wGW; wCv.height=wGH;
+  wCx=wCv.getContext('2d'); wImg=wCx.createImageData(wGW,wGH);
+}
+// dent the surface at screen (x,y); radius in screen px
+function waterDisturb(x,y,amp,rad){
+  const C=WATER.cell, gi=x/C+1, gj=y/C+1, rc=Math.max(0.7, rad/C), r=Math.ceil(rc*2);
+  const ci=Math.round(gi), cj=Math.round(gj);
+  for(let dj=-r;dj<=r;dj++) for(let di=-r;di<=r;di++){
+    const i=ci+di, j=cj+dj; if(i<1||j<1||i>=wGW-1||j>=wGH-1) continue;
+    const d2=(i-gi)*(i-gi)+(j-gj)*(j-gj);
+    wCur[j*wGW+i]+=amp*Math.exp(-d2/(rc*rc));
+  }
+}
+function waterStep(){
+  // 9-point Laplacian: round ripples rather than the square ones a 5-point grid makes
+  const N=wGW, c2=wC2/6, damp=wDamp, q=WATER.quiet*0.25; let peak=0, i0=N, i1=0, j0=wGH, j1=0;
+  for(let n=0;n<wSub;n++){ peak=0; i0=N; i1=0; j0=wGH; j1=0;
+    for(let j=1;j<wGH-1;j++){ const row=j*N;
+      for(let i=1;i<N-1;i++){ const k=row+i, h=wCur[k];
+        const lap=4*(wCur[k-1]+wCur[k+1]+wCur[k-N]+wCur[k+N]) + wCur[k-N-1]+wCur[k-N+1]+wCur[k+N-1]+wCur[k+N+1] - 20*h;
+        const v=(h+(h-wPrev[k])*damp + c2*lap)*wEdge[k];
+        wPrev[k]=v; const a=v<0?-v:v; if(a>peak) peak=a;
+        if(a>q){ if(i<i0)i0=i; if(i>i1)i1=i; if(j<j0)j0=j; if(j>j1)j1=j; }
+      } }
+    const tmp=wPrev; wPrev=wCur; wCur=tmp; }
+  wPeak=peak;
+  // only the moving part gets drawn: most of the time that is a small patch
+  wBox=[Math.max(1,i0-2), Math.max(1,j0-2), Math.min(N-2,i1+2), Math.min(wGH-2,j1+2)];
+}
+// slopes -> premultiplied-looking RGBA: light tint where the surface faces the
+// sky's light, a cool dark where it faces away, clear where it is flat
+function waterDraw(rip){
+  if(wPeak<WATER.quiet) return;
+  const N=wGW, d=wImg.data, L=WATER.light, S=WATER.shade, LM=WATER.lightMax, SM=WATER.shadeMax;
+  const lr=rip[0]|0, lg=rip[1]|0, lb=rip[2]|0;
+  const [bi0,bj0,bi1,bj1]=wBox; if(bi1<bi0||bj1<bj0) return;
+  for(let j=bj0;j<=bj1;j++){ const row=j*N;
+    for(let i=bi0;i<=bi1;i++){ const k=row+i, o=k*4;
+      const s=(wCur[k-1]-wCur[k+1]) + (wCur[k-N]-wCur[k+N]);   // > 0: tilted toward the upper-left light
+      if(s>0){ d[o]=lr; d[o+1]=lg; d[o+2]=lb; d[o+3]=Math.min(LM, s*L); }
+      else   { d[o]=2;  d[o+1]=12; d[o+2]=16; d[o+3]=Math.min(SM, -s*S); }
+    } }
+  const bw=bi1-bi0+1, bh=bj1-bj0+1, C=WATER.cell;
+  wCx.putImageData(wImg, 0, 0, bi0, bj0, bw, bh);
+  ctx.imageSmoothingEnabled=true;
+  // cell (i,j) is centred on screen ((i-1)*C, (j-1)*C)
+  ctx.drawImage(wCv, bi0, bj0, bw, bh, (bi0-1.5)*C, (bj0-1.5)*C, bw*C, bh*C);
+}
+if(WATER.sim) waterLayout();
+
 function noteGlyph(x,y,color){ notes.push({x,y,vy:-0.4,a:1,color,g:isValentines()?'♥':Math.random()<0.5?'♪':'♫'}); }
 
 /* ---------- lily pads (static anchors) ---------- */
@@ -1832,7 +1918,14 @@ function frame(now){
     }
   }
 
-  // ripples
+  // ripples: either the simulated surface (?water=sim) or the classic drawn rings.
+  // Every ripple source pushes into `ripples`; the sim turns each into a dent.
+  if(WATER.sim){
+    for(const r of ripples){ const big=r.max/90;
+      waterDisturb(r.x, r.y, -WATER.kick*(r.a/0.6)*Math.sqrt(big), 6+big*14); }
+    ripples.length=0;
+    waterStep(); waterDraw(sky.rip);
+  }
   for(let i=ripples.length-1;i>=0;i--){ const r=ripples[i];
     r.r+=90*dt; r.a-=dt*0.5;
     if(r.a<=0||r.r>r.max){ ripples.splice(i,1); continue; }
@@ -1920,6 +2013,7 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+window.addEventListener('resize', ()=>{ if(WATER.sim) waterLayout(); });
 window.addEventListener('resize', layoutPads);
 window.addEventListener('resize', layoutRocks);
 </script>
