@@ -67,6 +67,12 @@ If none resolve — or there's no network — the pond simply runs on the day/ni
 
 A host page that already has the weather can hand it over instead: call `setPondWeather({cloud, precip, snow, wind, temp})` on the pond's window (cloud %, precip mm, snow cm, wind km/h, temp °C) and the pond stops fetching its own. Add `?wx=hub` to the URL to skip its first fetch as well. Family Hub does this when the pond runs as its screensaver.
 
+## Experimental: simulated water (off by default)
+
+Add `?water=sim` to the URL to swap the drawn ripple rings for a simulated water surface. A coarse height field runs the wave equation, so ripples spread, cross and interfere, and every ripple source (taps, fish, frogs, rain, wind chop, the pump) feeds it. Each frame the surface's slopes become a light and shade layer stretched over the pond, and only the patch that is moving gets drawn.
+
+Cost depends on the grid. `?watercell=N` sets the screen pixels per cell: the default is 12, a guess for the Pi 3, and smaller is smoother but dearer (try 8 on the Pi 3 if it holds 30fps, 6 on a Pi 5). It combines with the other switches, for example `index.html?wx=hub&water=sim&watercell=8`. The tuning constants are in the `WATER` object.
+
 ## Status
 
 **v1.0.0** — the first tagged release, covering everything below. The pond is complete and playable; the deferred items are polish, not missing pieces.

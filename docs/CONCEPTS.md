@@ -40,6 +40,7 @@ Everything stays pentatonic/key-locked, so any combination of taps sounds intent
 **Visuals**
 - Expanding ripple rings on water triggers (shared DNA with Grid Sings ripple).
 - Overlapping ripples interact visually (interference shimmer) — cosmetic only.
+  - 2026-12-16: tried for real behind `?water=sim` (a wave-equation height field, see README). Off by default until it is checked on the Pi.
 - Frog hops and dragonfly darts double as trigger animations.
 
 **Suggested M-scoping (assumption, adjust at design lock)**
